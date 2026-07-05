@@ -5,12 +5,10 @@ export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"
 
 code_path="$(cd "$(dirname "$0")/.." && pwd)"
 model_path="${MODEL_PATH:-phi-3.5-mini}"
-pretrain_adapter="outputs/phi-3.5-mini-pretrain-lora"
-finetune_adapter="outputs/phi-3.5-mini-finetune-v2-lora"
-train_data="$code_path/dataset/grpo_train_8k.json"
-eval_data="$code_path/dataset/grpo_eval_1k.json"
-output_dir="outputs/phi-3.5-mini-grpo-log"
-save_path="outputs/phi-3.5-mini-grpo-lora"
+finetune_adapter="${FINETUNE_ADAPTER:?Please set FINETUNE_ADAPTER}"
+train_data="${TRAIN_DATA:?Please set TRAIN_DATA}"
+output_dir="outputs/grpo-log"
+save_path="outputs/grpo-lora"
 
 max_seq_length=2048
 num_train_epochs=1
@@ -29,10 +27,8 @@ save_total_limit=3
 python "$code_path/training/grpo_train.py" \
   --code_path "$code_path" \
   --model_path "$model_path" \
-  --pretrain_adapter "$pretrain_adapter" \
   --finetune_adapter "$finetune_adapter" \
   --train_data "$train_data" \
-  --eval_data "$eval_data" \
   --output_dir "$output_dir" \
   --save_path "$save_path" \
   --max_seq_length $max_seq_length \

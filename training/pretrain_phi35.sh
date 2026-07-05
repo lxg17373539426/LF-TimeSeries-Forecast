@@ -5,9 +5,9 @@ export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"
 
 code_path="$(cd "$(dirname "$0")/.." && pwd)"
 model_path="${MODEL_PATH:-phi-3.5-mini}"
-dataset_path="$code_path/dataset/ChatTime-1-Pretrain-1M.csv"
-log_path="outputs/phi-3.5-mini-pretrain-log"
-output_path="outputs/phi-3.5-mini-pretrain-lora"
+dataset_path="${DATASET_PATH:?Please set DATASET_PATH}"
+log_path="outputs/pretrain-log"
+output_path="outputs/pretrain-lora"
 
 lora_rank=16
 lora_alpha=32

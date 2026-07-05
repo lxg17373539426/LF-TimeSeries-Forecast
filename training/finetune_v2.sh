@@ -5,10 +5,10 @@ export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-0}"
 
 code_path="$(cd "$(dirname "$0")/.." && pwd)"
 model_path="${MODEL_PATH:-phi-3.5-mini}"
-dataset_path="$code_path/dataset/ChatTime-1-Finetune-Prediction-51K.csv"
-log_path="outputs/phi-3.5-mini-finetune-v2-log"
-output_path="outputs/phi-3.5-mini-finetune-v2-lora"
-pretrain_adapter_path="outputs/phi-3.5-mini-pretrain-lora"
+dataset_path="${DATASET_PATH:?Please set DATASET_PATH}"
+log_path="outputs/finetune-v2-log"
+output_path="outputs/finetune-v2-lora"
+pretrain_adapter_path="${PRETRAIN_ADAPTER:?Please set PRETRAIN_ADAPTER}"
 
 lora_rank=16
 lora_alpha=32
