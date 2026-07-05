@@ -1,11 +1,13 @@
 import argparse
+import os
 import sys
 
+import unsloth
 import numpy as np
 import torch
 from datasets import load_dataset
-from transformers import TrainingArguments, LlamaTokenizer
-from trl import SFTTrainer
+from transformers import AutoTokenizer
+from trl import SFTTrainer, SFTConfig
 from unsloth import FastLanguageModel, is_bfloat16_supported
 
 if __name__ == "__main__":
@@ -28,8 +30,11 @@ if __name__ == "__main__":
     parser.add_argument("--per_device_train_batch_size", type=int, default=64)
     parser.add_argument("--gradient_accumulation_steps", type=int, default=2)
     parser.add_argument("--save_steps", type=int, default=2)
+    parser.add_argument("--save_strategy", type=str, default="steps")
     parser.add_argument("--logging_steps", type=int, default=2)
     parser.add_argument("--max_steps", type=int, default=-1)
+    parser.add_argument("--dataset_num_proc", type=int, default=1)
+    parser.add_argument("--max_train_samples", type=int, default=None)
 
     parser.add_argument("--low_limit", type=float, default=-1)
     parser.add_argument("--high_limit", type=float, default=1)
@@ -38,6 +43,7 @@ if __name__ == "__main__":
     parser.add_argument("--time_sep", type=str, default=" ")
     parser.add_argument("--time_flag", type=str, default="###")
     parser.add_argument("--nan_flag", type=str, default="Nan")
+    parser.add_argument("--save_merged", action="store_true", default=False)
 
     args = parser.parse_args()
 
@@ -48,13 +54,14 @@ if __name__ == "__main__":
     discretizer = Discretizer(low_limit=args.low_limit, high_limit=args.high_limit, n_tokens=args.n_tokens)
     serializer = Serializer(prec=args.prec, time_sep=args.time_sep, time_flag=args.time_flag, nan_flag=args.nan_flag)
 
-    vocabulary = np.concatenate((discretizer.centers[1:-1], [np.NaN])).reshape(-1, 1)
+    vocabulary = np.concatenate((discretizer.centers[1:-1], [np.nan])).reshape(-1, 1)
     vocabulary = np.array([serializer.serialize(i) for i in vocabulary])
     print(f"\nVocabulary: \n{vocabulary}\n")
 
-    # add token to llama tokenizer
-    tokenizer = LlamaTokenizer.from_pretrained(args.model_path, trust_remote_code=True)
-    tokenizer.pad_token = tokenizer.eos_token
+    # add time-series tokens to tokenizer
+    tokenizer = AutoTokenizer.from_pretrained(args.model_path, trust_remote_code=True)
+    if tokenizer.pad_token is None:
+        tokenizer.pad_token = tokenizer.eos_token
     tokenizer.padding_side = "right"
     print(f"Old model pieces: {len(tokenizer.get_vocab())}")
     tokenizer.add_tokens(vocabulary.tolist())
@@ -71,7 +78,7 @@ if __name__ == "__main__":
         resize_model_vocab=len(tokenizer.get_vocab()),
     )
 
-    # add lora to llama model
+    # add lora to model
     model = FastLanguageModel.get_peft_model(
         model,
         r=args.lora_rank,
@@ -92,7 +99,13 @@ if __name__ == "__main__":
 
 
     print(f"\nLoading dataset in {args.dataset_path}")
-    dataset = load_dataset(args.dataset_path, split="train")
+    if os.path.isfile(args.dataset_path):
+        extension = os.path.splitext(args.dataset_path)[1].lstrip(".")
+        dataset = load_dataset(extension, data_files=args.dataset_path, split="train")
+    else:
+        dataset = load_dataset(args.dataset_path, split="train")
+    if args.max_train_samples is not None:
+        dataset = dataset.select(range(min(args.max_train_samples, len(dataset))))
     print(f"Dataset example: \n{dataset[0]['text']}\n")
 
     # train model
@@ -102,10 +115,10 @@ if __name__ == "__main__":
         train_dataset=dataset,
         dataset_text_field="text",
         max_seq_length=args.max_seq_length,
-        dataset_num_proc=64,
+        dataset_num_proc=args.dataset_num_proc,
         packing=False,
         formatting_func=formatting_func,
-        args=TrainingArguments(
+        args=SFTConfig(
             per_device_train_batch_size=args.per_device_train_batch_size,
             gradient_accumulation_steps=args.gradient_accumulation_steps,
             num_train_epochs=args.num_train_epochs,
@@ -115,7 +128,7 @@ if __name__ == "__main__":
             learning_rate=2e-4,
             logging_strategy="steps",
             logging_steps=args.logging_steps,
-            save_strategy="steps",
+            save_strategy=args.save_strategy,
             save_steps=args.save_steps,
             max_steps=args.max_steps,
             save_total_limit=1,
@@ -151,4 +164,8 @@ if __name__ == "__main__":
     print(f"Peak reserved memory for training % of max memory = {lora_percentage} %.\n")
 
     # save model and tokenizer
-    model.save_pretrained_merged(args.output_path, tokenizer)
+    if args.save_merged:
+        model.save_pretrained_merged(args.output_path, tokenizer)
+    else:
+        model.save_pretrained(args.output_path)
+        tokenizer.save_pretrained(args.output_path)

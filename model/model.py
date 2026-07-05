@@ -4,8 +4,8 @@ from statistics import mode
 import numpy as np
 import torch
 from transformers import (
-    LlamaForCausalLM,
-    LlamaTokenizer,
+    AutoModelForCausalLM,
+    AutoTokenizer,
     pipeline,
 )
 
@@ -13,8 +13,8 @@ from utils.prompt import getPrompt
 from utils.tools import Discretizer, Serializer
 
 
-class ChatTime:
-    def __init__(self, model_path, hist_len=None, pred_len=None,
+class LFTimeSeries:
+    def __init__(self, model_path="luxiaoguo123/LFmodel-GRPO", hist_len=None, pred_len=None,
                  max_pred_len=16, num_samples=8, top_k=100, top_p=1.0, temperature=1.0):
         self.model_path = model_path
         self.hist_len = hist_len
@@ -29,16 +29,16 @@ class ChatTime:
         self.discretizer = Discretizer()
         self.serializer = Serializer()
 
-        self.model = LlamaForCausalLM.from_pretrained(
+        self.model = AutoModelForCausalLM.from_pretrained(
             self.model_path,
-            low_cpu_mem_usage=True,
-            return_dict=True,
-            torch_dtype=torch.float16,
+            dtype=torch.bfloat16,
             device_map="auto",
+            trust_remote_code=True,
         )
 
-        self.tokenizer = LlamaTokenizer.from_pretrained(self.model_path, trust_remote_code=True)
-        self.tokenizer.pad_token = self.tokenizer.eos_token
+        self.tokenizer = AutoTokenizer.from_pretrained(self.model_path, trust_remote_code=True)
+        if self.tokenizer.pad_token is None:
+            self.tokenizer.pad_token = self.tokenizer.eos_token
         self.tokenizer.padding_side = "right"
         self.eos_token_id = self.tokenizer.eos_token_id
 
@@ -77,7 +77,7 @@ class ChatTime:
                 pred = self.discretizer.inverse_discretize(dispersed_prediction)
 
                 if len(pred) < min(remaining, self.max_pred_len):
-                    pred = np.concatenate([pred, np.full(min(remaining, self.max_pred_len) - len(pred), np.NaN)])
+                    pred = np.concatenate([pred, np.full(min(remaining, self.max_pred_len) - len(pred), np.nan)])
 
                 pred_list.append(pred[:min(remaining, self.max_pred_len)])
 

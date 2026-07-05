@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+unsloth_compiled_cache/
+dataset/grpo_train_8k.json
+dataset/grpo_eval_1k.json
+*.safetensors
+*.bin
