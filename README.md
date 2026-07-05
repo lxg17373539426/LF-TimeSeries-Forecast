@@ -33,28 +33,17 @@ LFTimeSeries/
 │   └── prompt.py             # Prompt 模板
 ├── training/
 │   ├── pretrain.py           # 阶段一：持续预训练
+│   ├── pretrain.sh           # 预训练启动脚本
 │   ├── finetune.py           # 阶段二：指令微调（SFT）
+│   ├── finetune.sh           # 微调启动脚本
 │   ├── grpo_train.py         # 阶段三：GRPO 强化学习
-│   ├── eval_pretrain.py      # 预训练评估
-│   ├── eval_finetune.py      # 微调评估
-│   ├── eval_grpo.py          # GRPO 评估
-│   ├── filter_prediction_data.py  # 数据过滤（提取纯 prediction 样本）
-│   ├── prepare_grpo_data.py  # GRPO 数据准备
-│   ├── filter_grpo_data.py   # GRPO 数据清洗
-│   ├── merge_adapters.py     # LoRA 合并脚本
-│   ├── validate_merged.py    # 合并模型验证
-│   ├── pretrain_phi35.sh     # 预训练启动脚本
-│   ├── finetune.sh           # 微调启动脚本（V1，混合数据）
-│   ├── finetune_v2.sh        # 微调启动脚本（V2，纯 prediction 数据）
 │   └── grpo_train.sh         # GRPO 训练启动脚本
 ├── dataset/
-│   ├── grpo_train_clean.json # GRPO 训练集（1948 条）
-│   ├── grpo_eval_clean.json  # GRPO 评估集（267 条）
+│   ├── grpo_train_clean.json # GRPO 训练集
+│   ├── grpo_eval_clean.json  # GRPO 评估集
 │   ├── PTF.csv               # PTF 数据集
 │   ├── Traffic.csv           # Traffic 数据集
 │   └── TSQA.csv              # 时间序列问答数据集
-├── tests/
-│   └── test_grpo_reward_and_data.py  # GRPO reward 和数据过滤测试
 ├── requirements.txt
 └── README.md
 ```
@@ -64,39 +53,38 @@ LFTimeSeries/
 ### 阶段一：持续预训练（Pretrain）
 
 - **基座模型**：Phi-3.5-mini（vocab 32064）
-- **训练数据**：ChatTime-1-Pretrain-1M.csv（100 万条时间序列语料）
 - **训练方法**：QLoRA（4bit nf4 量化 + LoRA r=16, alpha=32）
-- **训练配置**：2 epoch / 32000 steps / lr 2e-4
 - **词表扩展**：新增 9948 个时序 token，vocab 32064 → 42012
 - **效果**：数值 token loss 下降 54.89%（22.38→10.10），Parse Rate 96%
 
 ```bash
 cd training
-bash pretrain_phi35.sh
+DATASET_PATH=/path/to/pretrain_data.csv bash pretrain.sh
 ```
 
 ### 阶段二：指令微调（SFT）
 
 - **基线**：预训练模型（base + pretrain LoRA）
-- **训练数据**：51,200 条纯 prediction 样本（从 100K 混合数据中筛选）
-- **训练配置**：2 epoch / 1600 steps / lr 2e-4
+- **训练方法**：在 pretrain LoRA 上继续训练，纯 prediction 数据
 - **效果**：Parse Rate 100%，Valid Token Rate 94%，MAE 0.190
 
 ```bash
 cd training
-bash finetune_v2.sh
+DATASET_PATH=/path/to/finetune_data.csv \
+PRETRAIN_ADAPTER=/path/to/pretrain-lora \
+bash finetune.sh
 ```
 
 ### 阶段三：GRPO 强化学习
 
-- **基线**：微调模型（base + pretrain LoRA + finetune-v2 LoRA）
-- **训练数据**：1,948 条 (prompt, target) 对
-- **训练配置**：1 epoch / 250 steps / lr 5e-6 / num_generations=4 / beta=0.01 / temperature=0.7
+- **基线**：微调模型（base + finetune LoRA）
 - **Reward 设计**：accuracy + length + format - noise - repetition - response_marker
 - **效果**：MAE 0.113（从 0.190 降低），Distinct-2 0.783（从 0.060 提升）
 
 ```bash
 cd training
+FINETUNE_ADAPTER=/path/to/finetune-lora \
+TRAIN_DATA=/path/to/grpo_train.json \
 bash grpo_train.sh
 ```
 
@@ -184,8 +172,8 @@ pip install -r requirements.txt
 
 ## 各阶段核心指标
 
-| 指标 | Pretrain | SFT-V2 | GRPO |
-|------|----------|--------|------|
+| 指标 | Pretrain | SFT | GRPO |
+|------|----------|-----|------|
 | Parse Rate | 96% | 100% | 92% |
 | Valid Token Rate | 34.7% | 94.0% | 8.5% |
 | MAE | 0.209 | 0.190 | 0.113 |
